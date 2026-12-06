@@ -11,8 +11,8 @@ from PIL import Image
 from starlette import status
 from starlette.requests import Request
 
-from app import settings
-from app.auth import resolve_session_user
+from app import settings, users
+from app.auth import request_user
 from app.repositories import donations as donations_repo
 from app.usecases import donations as donations_uc
 from app.webhooks import format_transaction, notify_submission
@@ -40,14 +40,7 @@ async def donate_promptpay_slip(slip_token: str) -> FileResponse | ORJSONRespons
 
 @router.post("/donate/promptpay/submit")
 async def donate_promptpay_submit(request: Request) -> ORJSONResponse:
-    session_token = request.cookies.get("session")
-    if not session_token:
-        auth = request.headers.get("authorization", "")
-        scheme, _, value = auth.partition(" ")
-        if scheme.lower() == "bearer" and value:
-            session_token = value.strip()
-
-    donor_id = await resolve_session_user(session_token)
+    donor_id = await request_user(request)
     if donor_id is None:
         return ORJSONResponse({"status": "Unauthorized"}, status_code=status.HTTP_401_UNAUTHORIZED)
 
@@ -68,8 +61,7 @@ async def donate_promptpay_submit(request: Request) -> ORJSONResponse:
     except ValueError:
         return ORJSONResponse({"status": "Invalid target user id."}, status_code=status.HTTP_400_BAD_REQUEST)
 
-    from app.database import database
-    target_row = await database.fetch_one("SELECT id, name FROM users WHERE id = :id", {"id": target_id})
+    target_row = await users.fetch(target_id)
     if target_row is None:
         return ORJSONResponse({"status": "Target user not found."}, status_code=status.HTTP_404_NOT_FOUND)
 

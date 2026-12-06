@@ -87,10 +87,10 @@ async def donate_redeem(
             decision_source="truemoney_auto",
         )
     except Exception as exc:
+        print(f"[truemoney] voucher redeemed but grant failed (tx={transaction_id}): {exc!r}", flush=True)
         return ORJSONResponse(
             {
                 "status": "error", "message": _CONTACT_ADMIN_MSG,
-                "detail": f"voucher redeemed but grant failed; transaction={transaction_id} err={exc!r}",
                 "transaction_id": transaction_id,
             },
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

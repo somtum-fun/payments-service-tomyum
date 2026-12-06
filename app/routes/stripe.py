@@ -59,7 +59,7 @@ async def stripe_checkout(
     except Exception as exc:
         print(f"[stripe] create_checkout_session failed: {exc!r}", flush=True)
         return ORJSONResponse(
-            {"status": "error", "message": f"Failed to create Stripe session: {exc}"},
+            {"status": "error", "message": "Failed to create Stripe session."},
             status_code=status.HTTP_502_BAD_GATEWAY,
         )
 

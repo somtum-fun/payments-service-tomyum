@@ -148,9 +148,9 @@ async def mark_success(
     reviewed_by: int | None,
     review_note: str | None,
     decision_source: str,
-) -> None:
+) -> int:
     reviewed_at = datetime.utcnow() if reviewed_by is not None else None
-    await database.execute(
+    return int(await database.execute(
         """
         UPDATE donation_transactions
         SET status = 'success',
@@ -161,7 +161,7 @@ async def mark_success(
             reviewed_at         = COALESCE(:reviewed_at, reviewed_at),
             review_note         = :review_note,
             decision_source     = :decision_source
-        WHERE id = :id
+        WHERE id = :id AND status = 'pending'
         """,
         {
             "id": transaction_id, "approved_amount_thb": approved_amount_thb,
@@ -169,7 +169,7 @@ async def mark_success(
             "reviewed_by": reviewed_by, "reviewed_at": reviewed_at,
             "review_note": review_note, "decision_source": decision_source,
         },
-    )
+    ) or 0)
 
 
 async def mark_failed(
@@ -178,9 +178,9 @@ async def mark_failed(
     reviewed_by: int | None,
     review_note: str | None,
     decision_source: str,
-) -> None:
+) -> int:
     reviewed_at = datetime.utcnow() if reviewed_by is not None else None
-    await database.execute(
+    return int(await database.execute(
         """
         UPDATE donation_transactions
         SET status          = 'failed',
@@ -188,11 +188,11 @@ async def mark_failed(
             reviewed_at     = COALESCE(:reviewed_at, reviewed_at),
             review_note     = :review_note,
             decision_source = :decision_source
-        WHERE id = :id
+        WHERE id = :id AND status = 'pending'
         """,
         {
             "id": transaction_id, "reviewed_by": reviewed_by,
             "reviewed_at": reviewed_at, "review_note": review_note,
             "decision_source": decision_source,
         },
-    )
+    ) or 0)

@@ -115,33 +115,43 @@ async def approve_transaction(
     review_note: str | None,
     decision_source: str,
 ) -> dict[str, Any]:
-    transaction = await donations_repo.fetch_one(transaction_id)
-    if transaction is None:
-        raise DonationError("Donation transaction not found.")
-    if transaction["status"] != "pending":
-        raise DonationError("Donation transaction has already been reviewed.")
+    from app.database import database
 
-    amount = validate_amount(
-        actual_amount_thb if actual_amount_thb is not None else transaction["requested_amount_thb"],
-        required_message="Approved amount is required.",
-    )
-    days = calculate_days(amount)
-    donor_end = await grant_donator(
-        int(transaction["target_user_id"]),
-        days,
-        donor_user_id=int(transaction["donor_user_id"]),
-        transaction_id=transaction_id,
-    )
+    async with database.transaction():
+        locked = await database.fetch_one(
+            "SELECT status FROM donation_transactions WHERE id = :id FOR UPDATE",
+            {"id": transaction_id},
+        )
+        if locked is None:
+            raise DonationError("Donation transaction not found.")
+        if locked["status"] != "pending":
+            raise DonationError("Donation transaction has already been reviewed.")
 
-    await donations_repo.mark_success(
-        transaction_id=transaction_id,
-        approved_amount_thb=amount,
-        days_granted=days,
-        donor_end=donor_end,
-        reviewed_by=actor_id,
-        review_note=review_note,
-        decision_source=decision_source,
-    )
+        transaction = await donations_repo.fetch_one(transaction_id)
+        if transaction is None:
+            raise DonationError("Donation transaction not found.")
+
+        amount = validate_amount(
+            actual_amount_thb if actual_amount_thb is not None else transaction["requested_amount_thb"],
+            required_message="Approved amount is required.",
+        )
+        days = calculate_days(amount)
+        donor_end = await grant_donator(
+            int(transaction["target_user_id"]),
+            days,
+            donor_user_id=int(transaction["donor_user_id"]),
+            transaction_id=transaction_id,
+        )
+
+        await donations_repo.mark_success(
+            transaction_id=transaction_id,
+            approved_amount_thb=amount,
+            days_granted=days,
+            donor_end=donor_end,
+            reviewed_by=actor_id,
+            review_note=review_note,
+            decision_source=decision_source,
+        )
     updated = await donations_repo.fetch_one(transaction_id)
     if updated is None:
         raise DonationError("Donation transaction disappeared after approval.")

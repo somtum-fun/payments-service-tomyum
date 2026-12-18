@@ -96,25 +96,30 @@ async def stripe_webhook(request: Request) -> ORJSONResponse:
     except stripe_lib.SignatureVerificationError:
         return ORJSONResponse({"status": "invalid signature"}, status_code=status.HTTP_400_BAD_REQUEST)
 
-    if event["type"] == "checkout.session.expired":
+    if event["type"] in ("checkout.session.expired", "checkout.session.async_payment_failed"):
         session_obj = event["data"]["object"]
         row = await database.fetch_one(
             "SELECT id FROM donation_transactions WHERE provider = 'stripe' AND provider_reference = :ref AND status = 'pending'",
             {"ref": session_obj["id"]},
         )
         if row:
+            note = "Stripe checkout session expired." if event["type"] == "checkout.session.expired" else "Stripe async payment failed."
             await donations_repo.mark_failed(
                 transaction_id=int(row["id"]),
                 reviewed_by=None,
-                review_note="Stripe checkout session expired.",
+                review_note=note,
                 decision_source="stripe_auto",
             )
         return ORJSONResponse({"status": "ok"})
 
-    if event["type"] != "checkout.session.completed":
+    if event["type"] not in ("checkout.session.completed", "checkout.session.async_payment_succeeded"):
         return ORJSONResponse({"status": "ignored"})
 
     session_obj = event["data"]["object"]
+    if event["type"] == "checkout.session.completed" and session_obj.get("payment_status") != "paid":
+        # Async payment methods (e.g. PromptPay / bank transfers) send checkout.session.completed while unpaid;
+        # wait for checkout.session.async_payment_succeeded before fulfilling.
+        return ORJSONResponse({"status": "unpaid"})
     stripe_session_id: str = session_obj["id"]
     metadata: dict = session_obj.get("metadata") or {}
 

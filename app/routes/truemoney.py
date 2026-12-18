@@ -71,7 +71,8 @@ async def donate_redeem(
             status_code=http_status,
         )
 
-    amount_thb = int(result["amount"])
+    from decimal import Decimal, ROUND_HALF_UP
+    amount_thb = float(Decimal(str(result["amount"])).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
     days_requested = donations_uc.calculate_days(amount_thb)
     transaction_id = await donations_repo.create(
         provider="truemoney", donor_user_id=donor_id, target_user_id=target_id,

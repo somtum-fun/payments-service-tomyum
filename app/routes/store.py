@@ -72,7 +72,12 @@ async def store_truemoney_redeem(
         http_status = status.HTTP_502_BAD_GATEWAY if checked["status"] == "ERROR" else status.HTTP_400_BAD_REQUEST
         message = "TrueMoney couldn't be reached. Please try again." if checked["status"] == "ERROR" else checked["reason"]
         return ORJSONResponse({"status": "fail", "message": message}, status_code=http_status)
-    if round(checked["amount"], 2) != round(amount_thb, 2):
+    from decimal import Decimal, ROUND_HALF_UP
+
+    def _to_satang(value: float | int | str) -> int:
+        return int((Decimal(str(value)) * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+    if _to_satang(checked["amount"]) != _to_satang(amount_thb):
         return ORJSONResponse({
             "status": "fail",
             "message": f"This voucher is for {_baht(checked['amount'])}, but the order is {_baht(amount_thb)}. "
@@ -97,7 +102,7 @@ async def store_truemoney_redeem(
         transaction_id=transaction_id, approved_amount_thb=float(redeemed["amount"]), days_granted=0,
         donor_end=0, reviewed_by=None, review_note=f"Store order #{order_id}.", decision_source="truemoney_auto",
     )
-    if float(redeemed["amount"]) != amount_thb:
+    if _to_satang(redeemed["amount"]) != _to_satang(amount_thb):
         # Changed between checking and redeeming: the money is in, but not what the order costs.
         return ORJSONResponse(
             {"status": "error", "message": _CONTACT_ADMIN_MSG.format(order_id=order_id)},

@@ -87,3 +87,10 @@ STRIPE_CURRENCY = (os.environ.get("STRIPE_CURRENCY") or "thb").lower()
 # Static THB→USD rate used when STRIPE_CURRENCY=usd. Update as needed.
 # Example: 1 THB = 0.028 USD (as of 2026)
 STRIPE_THB_TO_USD_RATE = float(os.environ.get("STRIPE_THB_TO_USD_RATE") or 0.028)
+
+# Direct on-chain TON & USDT (TON Jetton) self-custody payments (0% gateway fee, no third-party custody).
+TON_WALLET_ADDRESS = (os.environ.get("TON_WALLET_ADDRESS") or "").strip()
+TON_ENABLED = _flag("TON_ENABLED", "true" if TON_WALLET_ADDRESS else "false") and bool(TON_WALLET_ADDRESS)
+TONCENTER_API_URL = (os.environ.get("TONCENTER_API_URL") or "https://toncenter.com/api/v3").rstrip("/")
+TONCENTER_API_KEY = (os.environ.get("TONCENTER_API_KEY") or "").strip()
+TON_QUOTE_TTL_SECONDS = max(300, int(os.environ.get("TON_QUOTE_TTL_SECONDS") or "1800"))

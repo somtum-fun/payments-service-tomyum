@@ -33,6 +33,11 @@ def _decode_row(row: Any) -> dict[str, Any]:
         "anonymous": bool(row["anonymous"]),
         "message": row["message"],
         "provider_reference": row["provider_reference"],
+        "crypto_asset": row["crypto_asset"] if "crypto_asset" in row.keys() else None,
+        "crypto_amount_units": int(row["crypto_amount_units"]) if ("crypto_amount_units" in row.keys() and row["crypto_amount_units"] is not None) else None,
+        "crypto_memo": row["crypto_memo"] if "crypto_memo" in row.keys() else None,
+        "crypto_expires_at": row["crypto_expires_at"] if "crypto_expires_at" in row.keys() else None,
+        "onchain_tx_hash": row["onchain_tx_hash"] if "onchain_tx_hash" in row.keys() else None,
         "slip_path": row["slip_path"],
         "slip_token": row["slip_token"],
         "reviewed_by": row["reviewed_by"],
@@ -71,19 +76,47 @@ async def create(
     slip_path: str | None = None,
     slip_token: str | None = None,
     store_order_id: int | None = None,
+    crypto_asset: str | None = None,
+    crypto_amount_units: int | None = None,
+    crypto_memo: str | None = None,
+    crypto_expires_at: datetime | None = None,
 ) -> int:
-    # store_order_id only exists with PAYMENTS_BACKEND=osu-web (migrations/002_store_order_id.sql).
-    order_column, order_value = (", store_order_id", ", :store_order_id") if store_order_id is not None else ("", "")
+    extra_cols: list[str] = []
+    extra_vals: list[str] = []
+    extra_params: dict[str, Any] = {}
+    if store_order_id is not None:
+        extra_cols.append("store_order_id")
+        extra_vals.append(":store_order_id")
+        extra_params["store_order_id"] = store_order_id
+    if crypto_asset is not None:
+        extra_cols.append("crypto_asset")
+        extra_vals.append(":crypto_asset")
+        extra_params["crypto_asset"] = crypto_asset
+    if crypto_amount_units is not None:
+        extra_cols.append("crypto_amount_units")
+        extra_vals.append(":crypto_amount_units")
+        extra_params["crypto_amount_units"] = int(crypto_amount_units)
+    if crypto_memo is not None:
+        extra_cols.append("crypto_memo")
+        extra_vals.append(":crypto_memo")
+        extra_params["crypto_memo"] = crypto_memo
+    if crypto_expires_at is not None:
+        extra_cols.append("crypto_expires_at")
+        extra_vals.append(":crypto_expires_at")
+        extra_params["crypto_expires_at"] = crypto_expires_at
+
+    col_sql = (", " + ", ".join(extra_cols)) if extra_cols else ""
+    val_sql = (", " + ", ".join(extra_vals)) if extra_vals else ""
     return await database.execute(
         f"""
         INSERT INTO donation_transactions
             (provider, status, donor_user_id, target_user_id,
              requested_amount_thb, days_requested, anonymous, message,
-             provider_reference, slip_path, slip_token{order_column})
+             provider_reference, slip_path, slip_token{col_sql})
         VALUES
             (:provider, :status, :donor_user_id, :target_user_id,
              :requested_amount_thb, :days_requested, :anonymous, :message,
-             :provider_reference, :slip_path, :slip_token{order_value})
+             :provider_reference, :slip_path, :slip_token{val_sql})
         """,
         {
             "provider": provider, "status": status,
@@ -92,7 +125,7 @@ async def create(
             "anonymous": 1 if anonymous else 0, "message": message,
             "provider_reference": provider_reference, "slip_path": slip_path,
             "slip_token": slip_token,
-            **({"store_order_id": store_order_id} if store_order_id is not None else {}),
+            **extra_params,
         },
     )
 
@@ -148,10 +181,20 @@ async def mark_success(
     reviewed_by: int | None,
     review_note: str | None,
     decision_source: str,
+    onchain_tx_hash: str | None = None,
 ) -> int:
     reviewed_at = datetime.utcnow() if reviewed_by is not None else None
+    tx_hash_clause = ", onchain_tx_hash = :onchain_tx_hash" if onchain_tx_hash is not None else ""
+    params: dict[str, Any] = {
+        "id": transaction_id, "approved_amount_thb": approved_amount_thb,
+        "days_granted": days_granted, "donor_end": donor_end,
+        "reviewed_by": reviewed_by, "reviewed_at": reviewed_at,
+        "review_note": review_note, "decision_source": decision_source,
+    }
+    if onchain_tx_hash is not None:
+        params["onchain_tx_hash"] = onchain_tx_hash
     return int(await database.execute(
-        """
+        f"""
         UPDATE donation_transactions
         SET status = 'success',
             approved_amount_thb = :approved_amount_thb,
@@ -160,15 +203,10 @@ async def mark_success(
             reviewed_by         = :reviewed_by,
             reviewed_at         = COALESCE(:reviewed_at, reviewed_at),
             review_note         = :review_note,
-            decision_source     = :decision_source
+            decision_source     = :decision_source{tx_hash_clause}
         WHERE id = :id AND status = 'pending'
         """,
-        {
-            "id": transaction_id, "approved_amount_thb": approved_amount_thb,
-            "days_granted": days_granted, "donor_end": donor_end,
-            "reviewed_by": reviewed_by, "reviewed_at": reviewed_at,
-            "review_note": review_note, "decision_source": decision_source,
-        },
+        params,
     ) or 0)
 
 

@@ -10,17 +10,21 @@ from fastapi.responses import ORJSONResponse
 
 from app import settings
 from app.database import database
-from app.routes import admin, promptpay, store, stripe, truemoney
+from app.routes import admin, promptpay, store, stripe, ton, truemoney
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await database.connect()
-    # osu-web store orders: complete card payments whose webhook didn't arrive.
-    sweep = asyncio.create_task(store.sweep_stripe_orders()) if settings.IS_OSU_WEB and settings.STRIPE_ENABLED else None
+    # osu-web store orders: complete Stripe / on-chain TON payments even if a tab closed or webhook missed.
+    sweeps: list[asyncio.Task[None]] = []
+    if settings.IS_OSU_WEB and settings.STRIPE_ENABLED:
+        sweeps.append(asyncio.create_task(store.sweep_stripe_orders()))
+    if settings.IS_OSU_WEB and settings.TON_ENABLED:
+        sweeps.append(asyncio.create_task(store.sweep_ton_orders()))
     yield
-    if sweep is not None:
-        sweep.cancel()
+    for task in sweeps:
+        task.cancel()
     await database.disconnect()
 
 
@@ -34,6 +38,7 @@ app.include_router(truemoney.router)
 if settings.PROMPTPAY_ENABLED:
     app.include_router(promptpay.router)
 app.include_router(stripe.router)
+app.include_router(ton.router)
 if settings.IS_OSU_WEB:
     app.include_router(store.router)
 app.include_router(admin.router)

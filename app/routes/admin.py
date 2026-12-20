@@ -16,7 +16,7 @@ from app.webhooks import format_transaction, notify_review
 router = APIRouter()
 
 _DONATION_STATUSES = {"pending", "success", "failed"}
-_DONATION_PROVIDERS = {"truemoney", "promptpay", "stripe"}
+_DONATION_PROVIDERS = {"truemoney", "promptpay", "stripe", "ton"}
 
 
 async def _resolve_admin(request: Request, session_token: str | None) -> tuple[dict, ORJSONResponse | None]:

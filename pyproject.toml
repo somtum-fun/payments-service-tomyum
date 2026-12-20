@@ -1,8 +1,8 @@
 [tool.poetry]
-name = "payment-service"
-version = "1.0.0"
-description = "Somtum payment microservice"
-authors = ["Phapoom Saksri"]
+name = "payments-service"
+version = "1.1.0"
+description = "Standalone payment microservice for TomYum-OSS (osu-web) and bancho.py"
+authors = ["blueskychan-dev"]
 package-mode = false
 
 [tool.poetry.dependencies]
@@ -21,11 +21,16 @@ pillow = ">=11.0"
 python-multipart = "^0.0.33"
 python-dotenv = "^1.0.0"
 stripe = "^9.0.0"
+bcrypt = ">=4.1.0"
 
 [tool.poetry.group.dev.dependencies]
 mypy = "^1.10.0"
 pytest = "^8.2.0"
 pytest-asyncio = "^0.23.0"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+asyncio_default_fixture_loop_scope = "function"
 
 [build-system]
 requires = ["poetry-core"]

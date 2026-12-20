@@ -1,4 +1,4 @@
-.PHONY: run dev install type-check
+.PHONY: run dev install test type-check
 
 install:
 	poetry install
@@ -8,6 +8,9 @@ run:
 
 dev:
 	poetry run uvicorn app.main:app --host 0.0.0.0 --port 8001 --reload
+
+test:
+	poetry run pytest -v
 
 type-check:
 	poetry run mypy app --ignore-missing-imports

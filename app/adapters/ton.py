@@ -217,7 +217,7 @@ async def fetch_rates(*, force_refresh: bool = False) -> dict[str, Decimal]:
         return _rate_cache[1]
 
     fallback_usd_thb = Decimal("1") / Decimal(str(settings.STRIPE_THB_TO_USD_RATE or 0.028))
-    async with httpx.AsyncClient(timeout=6.0, headers={"User-Agent": "somtum-payments/1.0"}) as client:
+    async with httpx.AsyncClient(timeout=6.0, headers={"User-Agent": "payments-service/1.1"}) as client:
         # 1. Primary: TonAPI v2 rates (native TON + Tether USDt in USD & THB).
         try:
             resp = await client.get(_TONAPI_RATES_URL)
@@ -415,7 +415,7 @@ def extract_toncenter_comment(decoded_obj: Any, raw_boc_b64: str | None = None) 
 
 
 def _toncenter_headers() -> dict[str, str]:
-    headers = {"Accept": "application/json", "User-Agent": "somtum-payments/1.0"}
+    headers = {"Accept": "application/json", "User-Agent": "payments-service/1.1"}
     if settings.TONCENTER_API_KEY:
         headers["X-API-Key"] = settings.TONCENTER_API_KEY
     return headers

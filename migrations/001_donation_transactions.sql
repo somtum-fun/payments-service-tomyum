@@ -1,6 +1,5 @@
--- donation_transactions: every TrueMoney, PromptPay and Stripe donation and its review.
--- bancho.py already has this table in its database; with PAYMENTS_BACKEND=osu-web, create it in
--- this service's own database (DB_NAME).
+-- donation_transactions: records every Stripe, TON/USDT, TrueMoney, and PromptPay payment and review.
+-- Apply migrations 001..003 to DB_NAME (either a dedicated `payments` database or bancho.py's database).
 CREATE TABLE IF NOT EXISTS donation_transactions (
     id                   INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
     provider             ENUM('truemoney', 'promptpay', 'stripe') NOT NULL,

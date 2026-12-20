@@ -1,7 +1,7 @@
 """Shared Discord webhook helpers for donation notifications."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 import httpx
@@ -12,7 +12,8 @@ from app import settings
 def _donation_slip_url(slip_token: str | None) -> str | None:
     if not slip_token:
         return None
-    return f"https://payment.{settings.DOMAIN}/donate/promptpay/slip/{slip_token}"
+    base = settings.PUBLIC_BASE_URL or f"https://payment.{settings.DOMAIN}"
+    return f"{base}/donate/promptpay/slip/{slip_token}"
 
 
 def format_transaction(row: dict[str, Any]) -> dict[str, Any]:
@@ -32,6 +33,9 @@ def format_transaction(row: dict[str, Any]) -> dict[str, Any]:
         "anonymous": row["anonymous"],
         "message": row["message"],
         "provider_reference": row["provider_reference"],
+        "crypto_asset": row.get("crypto_asset"),
+        "crypto_memo": row.get("crypto_memo"),
+        "onchain_tx_hash": row.get("onchain_tx_hash"),
         "slip_url": _donation_slip_url(row["slip_token"]),
         "reviewed_by": row["reviewed_by"],
         "reviewed_by_name": row["reviewed_by_name"],
@@ -51,6 +55,10 @@ async def _post_webhook(url: str, embeds: list[dict[str, Any]]) -> None:
         pass
 
 
+def _utc_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
 async def notify_submission(transaction: dict[str, Any]) -> None:
     if not settings.DISCORD_DONATION_WEBHOOK:
         return
@@ -58,7 +66,7 @@ async def notify_submission(transaction: dict[str, Any]) -> None:
     embed: dict[str, Any] = {
         "title": "PromptPay Donation Pending Review",
         "color": 0x00AEEF,
-        "timestamp": datetime.utcnow().isoformat(),
+        "timestamp": _utc_iso(),
         "fields": [
             {"name": "Request ID", "value": str(transaction["id"]), "inline": True},
             {"name": "Donor", "value": f"{transaction['donor_name']} (#{transaction['donor_user_id']})", "inline": True},
@@ -82,6 +90,30 @@ async def notify_submission(transaction: dict[str, Any]) -> None:
     await _post_webhook(settings.DISCORD_DONATION_WEBHOOK, [embed])
 
 
+async def notify_completed_donation(transaction: dict[str, Any]) -> None:
+    """Notify Discord when an automated payment rail (Stripe, TON/USDT, TrueMoney) settles."""
+    if not settings.DISCORD_DONATION_WEBHOOK:
+        return
+    is_anon = bool(transaction.get("anonymous"))
+    donor_label = "Anonymous" if is_anon else f"{transaction['donor_name']} (#{transaction['donor_user_id']})"
+    fields: list[dict[str, Any]] = [
+        {"name": "Transaction ID", "value": str(transaction["id"]), "inline": True},
+        {"name": "Provider", "value": str(transaction["provider"]).upper(), "inline": True},
+        {"name": "Donor", "value": donor_label, "inline": True},
+        {"name": "Recipient", "value": f"{transaction['target_name']} (#{transaction['target_user_id']})", "inline": True},
+    ]
+    if transaction.get("approved_amount_thb") is not None:
+        fields.append({"name": "Amount", "value": f"{transaction['approved_amount_thb']:.2f} THB", "inline": True})
+    if transaction.get("days_granted") is not None:
+        fields.append({"name": "Days Granted", "value": f"{transaction['days_granted']:.2f}", "inline": True})
+    if transaction.get("message"):
+        fields.append({"name": "Message", "value": str(transaction["message"])[:1024], "inline": False})
+    await _post_webhook(
+        settings.DISCORD_DONATION_WEBHOOK,
+        [{"title": "Supporter Donation Completed", "color": 0x22C55E, "timestamp": _utc_iso(), "fields": fields}],
+    )
+
+
 async def notify_review(transaction: dict[str, Any], *, action: str, actor_name: str | None) -> None:
     url = settings.DISCORD_DONATION_WEBHOOK or settings.DISCORD_AUDIT_LOG_WEBHOOK
     if not url:
@@ -102,4 +134,4 @@ async def notify_review(transaction: dict[str, Any], *, action: str, actor_name:
         fields.append({"name": "Reviewed By", "value": actor_name, "inline": True})
     if transaction.get("review_note"):
         fields.append({"name": "Review Note", "value": str(transaction["review_note"])[:1024], "inline": False})
-    await _post_webhook(url, [{"title": f"Donation {action.title()}", "color": color, "timestamp": datetime.utcnow().isoformat(), "fields": fields}])
+    await _post_webhook(url, [{"title": f"Donation {action.title()}", "color": color, "timestamp": _utc_iso(), "fields": fields}])

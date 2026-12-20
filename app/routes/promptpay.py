@@ -1,4 +1,4 @@
-"""PromptPay slip submit and serve routes."""
+"""PromptPay slip submit and serve routes (`/donate/promptpay/*`)."""
 from __future__ import annotations
 
 import io
@@ -9,6 +9,7 @@ from fastapi import APIRouter
 from fastapi.responses import FileResponse, ORJSONResponse
 from PIL import Image
 from starlette import status
+from starlette.datastructures import UploadFile as StarletteUploadFile
 from starlette.requests import Request
 
 from app import settings, users
@@ -40,14 +41,27 @@ async def donate_promptpay_slip(slip_token: str) -> FileResponse | ORJSONRespons
 
 @router.post("/donate/promptpay/submit")
 async def donate_promptpay_submit(request: Request) -> ORJSONResponse:
-    donor_id = await request_user(request)
-    if donor_id is None:
-        return ORJSONResponse({"status": "Unauthorized"}, status_code=status.HTTP_401_UNAUTHORIZED)
-
     try:
         form = await request.form()
     except Exception:
         return ORJSONResponse({"status": "Invalid multipart form data."}, status_code=status.HTTP_400_BAD_REQUEST)
+
+    target_raw = str(form.get("target_user_id") or "").strip()
+    target_username = str(form.get("target_username") or "").strip() or None
+    parsed_target_id: int | None = None
+    if target_raw:
+        try:
+            parsed_target_id = int(target_raw)
+        except ValueError:
+            return ORJSONResponse({"status": "Invalid target user id."}, status_code=status.HTTP_400_BAD_REQUEST)
+
+    donor_id = await request_user(
+        request,
+        target_user_id=parsed_target_id,
+        target_username=target_username,
+    )
+    if donor_id is None:
+        return ORJSONResponse({"status": "Unauthorized"}, status_code=status.HTTP_401_UNAUTHORIZED)
 
     amount_raw = str(form.get("requested_amount_thb") or form.get("amount_thb") or "").strip()
     try:
@@ -55,15 +69,14 @@ async def donate_promptpay_submit(request: Request) -> ORJSONResponse:
     except donations_uc.DonationError as exc:
         return ORJSONResponse({"status": str(exc)}, status_code=status.HTTP_400_BAD_REQUEST)
 
-    target_raw = str(form.get("target_user_id") or "").strip()
-    try:
-        target_id = donor_id if not target_raw else int(target_raw)
-    except ValueError:
-        return ORJSONResponse({"status": "Invalid target user id."}, status_code=status.HTTP_400_BAD_REQUEST)
-
-    target_row = await users.fetch(target_id)
+    target_row = await users.resolve_target_user(
+        donor_id=donor_id,
+        target_user_id=parsed_target_id,
+        target_username=target_username,
+    )
     if target_row is None:
         return ORJSONResponse({"status": "Target user not found."}, status_code=status.HTTP_404_NOT_FOUND)
+    target_id = int(target_row["id"])
 
     anonymous = str(form.get("anonymous") or "").strip().lower() in {"1", "true", "yes"}
     if target_id == donor_id:
@@ -76,9 +89,8 @@ async def donate_promptpay_submit(request: Request) -> ORJSONResponse:
     if message is not None and len(message) > 280:
         return ORJSONResponse({"status": "Message must be at most 280 characters."}, status_code=status.HTTP_400_BAD_REQUEST)
 
-    from starlette.datastructures import UploadFile as _StarletteUploadFile
     upload = form.get("slip")
-    if not isinstance(upload, _StarletteUploadFile):
+    if not isinstance(upload, StarletteUploadFile):
         return ORJSONResponse({"status": "Payment slip image is required."}, status_code=status.HTTP_400_BAD_REQUEST)
 
     slip_data = await upload.read()
@@ -93,7 +105,7 @@ async def donate_promptpay_submit(request: Request) -> ORJSONResponse:
 
     try:
         Image.open(io.BytesIO(slip_data)).verify()
-        image = Image.open(io.BytesIO(slip_data))
+        image: Image.Image = Image.open(io.BytesIO(slip_data))
         image.thumbnail((1800, 1800))
         if image.mode not in {"RGB", "L"}:
             image = image.convert("RGB")
@@ -110,10 +122,15 @@ async def donate_promptpay_submit(request: Request) -> ORJSONResponse:
 
     days_requested = donations_uc.calculate_days(requested_amount)
     transaction_id = await donations_repo.create(
-        provider="promptpay", donor_user_id=donor_id, target_user_id=target_id,
-        requested_amount_thb=requested_amount, days_requested=days_requested,
-        anonymous=anonymous, message=message,
-        slip_path=str(slip_path), slip_token=slip_token,
+        provider="promptpay",
+        donor_user_id=donor_id,
+        target_user_id=target_id,
+        requested_amount_thb=requested_amount,
+        days_requested=days_requested,
+        anonymous=anonymous,
+        message=message,
+        slip_path=str(slip_path),
+        slip_token=slip_token,
     )
 
     transaction = await donations_repo.fetch_one(transaction_id)
@@ -126,7 +143,11 @@ async def donate_promptpay_submit(request: Request) -> ORJSONResponse:
         pass
 
     return ORJSONResponse(
-        {"status": "pending", "message": "PromptPay slip submitted for manual review.",
-         "transaction": format_transaction(transaction), "transaction_id": transaction_id},
+        {
+            "status": "pending",
+            "message": "PromptPay slip submitted for manual review.",
+            "transaction": format_transaction(transaction),
+            "transaction_id": transaction_id,
+        },
         status_code=status.HTTP_201_CREATED,
     )
